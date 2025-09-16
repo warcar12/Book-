@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Flipbook - Dynamic PDF</title>
+  <style>
+    body {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+      background: #eee;
+    }
+    .upload-section {
+      margin-bottom: 20px;
+    }
+    .loading {
+      color: #666;
+      font-style: italic;
+    }
+    .book {
+      perspective: 1500px;
+      position: relative;
+    }
+    .page {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: left center;
+      transform-style: preserve-3d;
+      transition: transform 1s ease;
+    }
+    .front, .back {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      backface-visibility: hidden;
+      overflow: hidden;
+    }
+    .front img, .back img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    .back {
+      transform: rotateY(180deg);
+    }
+    .flipped {
+      transform: rotateY(-180deg);
+    }
+    .controls, .mode-controls {
+      margin-top: 15px;
+    }
+    button {
+      padding: 8px 15px;
+      margin: 0 5px;
+      border: none;
+      border-radius: 5px;
+      background: #333;
+      color: white;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    button:hover { background: #555; }
+    button:disabled { background: #ccc; cursor: not-allowed; }
+    button.active { background: #007bff; }
+  </style>
+</head>
+<body>
+
+<div class="upload-section">
+  <input type="file" id="pdfUpload" accept=".pdf" />
+  <p class="loading" id="loading" style="display: none;">Converting PDF to images... This may take a moment.</p>
+</div>
+
+<div class="book" id="book"></div>
+
+<div class="controls">
+  <button id="prevBtn" disabled>⬅ Previous</button>
+  <button id="nextBtn" disabled>Next ➡</button>
+</div>
+
+<div class="mode-controls">
+  <button id="pageByPageBtn">Page-by-Page</button>
+  <button id="normalBookBtn" class="active">Normal Book</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+  const book = document.getElementById('book');
+  const pdfUpload = document.getElementById('pdfUpload');
+  const loading = document.getElementById('loading');
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const pageByPageBtn = document.getElementById('pageByPageBtn');
+  const normalBookBtn = document.getElementById('normalBookBtn');
+
+  let current = 0;
+  let pages = [];
+  let numPages = 0;
+  let mode = 'normal';
+  let imageSrcs = [];
+  let maxPageWidth = 0;
+  let maxPageHeight = 0;
+
+  function createBook() {
+    book.innerHTML = '';
+    pages = [];
+    current = 0;
+
+    if (mode === 'normal') {
+      numPages = Math.ceil(imageSrcs.length / 2);
+    } else {
+      numPages = imageSrcs.length;
+    }
+
+    const maxWidth = window.innerWidth * 0.8;
+    const maxHeight = window.innerHeight * 0.6;
+    const aspectRatio = maxPageWidth / maxPageHeight;
+    let bookWidth = maxPageWidth;
+    let bookHeight = maxPageHeight;
+
+    if (bookWidth > maxWidth) {
+      bookWidth = maxWidth;
+      bookHeight = bookWidth / aspectRatio;
+    }
+    if (bookHeight > maxHeight) {
+      bookHeight = maxHeight;
+      bookWidth = bookHeight * aspectRatio;
+    }
+
+    book.style.width = `${bookWidth}px`;
+    book.style.height = `${bookHeight}px`;
+
+    if (mode === 'normal') {
+      for (let i = 0; i < numPages; i++) {
+        const page = document.createElement('div');
+        page.classList.add('page');
+
+        const front = document.createElement('div');
+        front.classList.add('front');
+        const frontImg = document.createElement('img');
+        frontImg.src = imageSrcs[i * 2] || '';
+        front.appendChild(frontImg);
+
+        const back = document.createElement('div');
+        back.classList.add('back');
+        if (i * 2 + 1 < imageSrcs.length) {
+          const backImg = document.createElement('img');
+          backImg.src = imageSrcs[i * 2 + 1];
+          back.appendChild(backImg);
+        }
+
+        page.appendChild(front);
+        page.appendChild(back);
+        book.appendChild(page);
+        pages.push(page);
+      }
+    } else {
+      for (let i = 0; i < numPages; i++) {
+        const page = document.createElement('div');
+        page.classList.add('page');
+
+        const front = document.createElement('div');
+        front.classList.add('front');
+        const frontImg = document.createElement('img');
+        frontImg.src = imageSrcs[i];
+        front.appendChild(frontImg);
+
+        const back = document.createElement('div');
+        back.classList.add('back');
+        page.appendChild(front);
+        page.appendChild(back);
+        book.appendChild(page);
+        pages.push(page);
+      }
+    }
+
+    updateZIndexes();
+    updateButtons();
+  }
+
+  function updateZIndexes() {
+    for (let i = 0; i < numPages; i++) {
+      if (i < current) {
+        pages[i].style.zIndex = i + 1;
+      } else {
+        pages[i].style.zIndex = numPages - (i - current);
+      }
+    }
+  }
+
+  function updateButtons() {
+    prevBtn.disabled = current <= 0;
+    nextBtn.disabled = current >= numPages;
+  }
+
+  nextBtn.addEventListener('click', () => {
+    if (current < numPages) {
+      pages[current].style.zIndex = numPages + 1;
+      pages[current].classList.add('flipped');
+      current++;
+      updateButtons();
+    }
+  });
+
+  prevBtn.addEventListener('click', () => {
+    if (current > 0) {
+      current--;
+      pages[current].style.zIndex = numPages + 1;
+      pages[current].classList.remove('flipped');
+      updateButtons();
+    }
+  });
+
+  pageByPageBtn.addEventListener('click', () => {
+    mode = 'pageByPage';
+    pageByPageBtn.classList.add('active');
+    normalBookBtn.classList.remove('active');
+    if (imageSrcs.length > 0) createBook();
+  });
+
+  normalBookBtn.addEventListener('click', () => {
+    mode = 'normal';
+    normalBookBtn.classList.add('active');
+    pageByPageBtn.classList.remove('active');
+    if (imageSrcs.length > 0) createBook();
+  });
+
+  pdfUpload.addEventListener('change', async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    loading.style.display = 'block';
+    prevBtn.disabled = true;
+    nextBtn.disabled = true;
+
+    try {
+      const arrayBuffer = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
+      imageSrcs = [];
+      maxPageWidth = 0;
+      maxPageHeight = 0;
+
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const viewport = page.getViewport({ scale: 2 }); // high-res scale
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+
+        await page.render({ canvasContext: context, viewport }).promise;
+
+        imageSrcs.push(canvas.toDataURL('image/png'));
+
+        if (viewport.width > maxPageWidth) maxPageWidth = viewport.width;
+        if (viewport.height > maxPageHeight) maxPageHeight = viewport.height;
+      }
+
+      createBook();
+      loading.style.display = 'none';
+    } catch (err) {
+      console.error('PDF error:', err);
+      alert('Error loading PDF.');
+      loading.style.display = 'none';
+    }
+  });
+</script>
+</body>
+</html>
